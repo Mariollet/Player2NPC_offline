@@ -10,6 +10,7 @@
   "client": [
   ],
   "mixins": [
-    "EntityPersistentData"
+    "EntityPersistentData",
+    "DisablePlayerEngineHeartbeat"
   ]
 }

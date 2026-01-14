@@ -6,11 +6,10 @@
 package com.goodbird.player2npc.client.util;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import java.io.File;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.ResourceLocation;
+import com.goodbird.player2npc.template.NpcTemplate;
 
 public class SkinManager {
     private static final ResourceLocation STEVE_SKIN_ID = ResourceLocation.parse("textures/entity/player/wide/steve.png");
@@ -18,21 +17,16 @@ public class SkinManager {
     public SkinManager() {
     }
 
-    public static ResourceLocation getSkinIdentifier(String skinUrl) {
-        if (skinUrl != null && !skinUrl.isEmpty()) {
-            ResourceLocation location = ResourceDownloader.getUrlResourceLocation(skinUrl, true);
-            if (Minecraft.getInstance().getTextureManager().getTexture(location, (AbstractTexture)null) != null) {
-                return location;
-            } else {
-                File cacheFile = ResourceDownloader.getUrlFile(skinUrl, true);
-                ImageDownloadAlt downloader = new ImageDownloadAlt(cacheFile, skinUrl, location, STEVE_SKIN_ID, true, () -> {
-                });
-                ResourceDownloader.load(downloader);
-                return STEVE_SKIN_ID;
-            }
-        } else {
-            return STEVE_SKIN_ID;
+    public static ResourceLocation getSkinIdentifier(NpcTemplate template) {
+        if (template != null && template.defaultTexture() != null) {
+            return template.defaultTexture();
         }
+
+        return STEVE_SKIN_ID;
+    }
+
+    public static ResourceLocation getSkinIdentifier(ResourceLocation texture) {
+        return texture == null ? STEVE_SKIN_ID : texture;
     }
 
     public static void renderSkinHead(GuiGraphics graphics, int x, int y, int size, ResourceLocation skinIdentifier) {

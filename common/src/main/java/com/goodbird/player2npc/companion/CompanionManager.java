@@ -6,16 +6,16 @@
 package com.goodbird.player2npc.companion;
 
 import com.goodbird.player2npc.mixins.IEntityPersistentData;
-import com.player2.playerengine.player2api.Character;
-import com.player2.playerengine.player2api.utils.CharacterUtils;
+import com.goodbird.player2npc.template.NpcTemplateRegistry;
 import java.io.PrintStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -30,7 +30,7 @@ public class CompanionManager {
     private final ServerPlayer _player;
     private final Map<String, UUID> _companionMap = new ConcurrentHashMap();
     private final Map<String, CompoundTag> _despawnedCompanionData = new ConcurrentHashMap();
-    private List<Character> _assignedCharacters = new ArrayList();
+    private List<String> _assignedTemplateIds = new ArrayList();
     private boolean _needsToSummon = false;
     private static final Map<String, CompanionManager> cache = new HashMap<>();
 
@@ -52,12 +52,17 @@ public class CompanionManager {
 
     public void summonAllCompanionsAsync() {
         this._needsToSummon = true;
-        CompletableFuture.supplyAsync(() -> CharacterUtils.requestCharacters(this._player, "player2-ai-npc-minecraft")).thenAcceptAsync((characters) -> this._assignedCharacters = new ArrayList(Arrays.asList(characters)), this._player.getServer());
+        // Persisted behavior: only re-summon companions that were previously spawned by the player.
+        // (Not "all templates".)
+        Set<String> ids = new LinkedHashSet<>();
+        ids.addAll(this._companionMap.keySet());
+        ids.addAll(this._despawnedCompanionData.keySet());
+        this._assignedTemplateIds = new ArrayList<>(ids);
     }
 
     private void summonCompanions() {
-        if (!this._assignedCharacters.isEmpty()) {
-            List<String> assignedNames = this._assignedCharacters.stream().map((c) -> c.name()).toList();
+        if (!this._assignedTemplateIds.isEmpty()) {
+            List<String> assignedNames = this._assignedTemplateIds;
             List<String> toDismiss = new ArrayList();
             this._companionMap.forEach((name, uuid) -> {
                 if (!assignedNames.contains(name)) {
@@ -66,36 +71,44 @@ public class CompanionManager {
 
             });
             toDismiss.forEach(this::dismissCompanion);
-            this._assignedCharacters.stream().filter((character) -> character != null).forEach((character) -> {
-                LOGGER.info("summonCompanions for character={}", character);
-                this.ensureCompanionExists(character);
+            this._assignedTemplateIds.stream().filter((id) -> id != null && !id.isEmpty()).forEach((id) -> {
+                LOGGER.info("summonCompanions for templateId={}", id);
+                this.ensureCompanionExists(id);
             });
-            this._assignedCharacters.clear();
+            this._assignedTemplateIds.clear();
             writeToNbt();
         }
     }
 
-    public void ensureCompanionExists(Character character) {
-        LOGGER.info("ensureCompanionExists for character={}", character);
+    public void ensureCompanionExists(String templateId) {
+        LOGGER.info("ensureCompanionExists for templateId={}", templateId);
         if (this._player.level() != null && this._player.getServer() != null) {
             LOGGER.info("ensureCompanionExists NOTNULL");
-            UUID companionUuid = (UUID)this._companionMap.get(character.name());
+            if (templateId == null || templateId.isEmpty()) {
+                templateId = NpcTemplateRegistry.getOrDefault(null).id();
+            }
+            UUID companionUuid = (UUID)this._companionMap.get(templateId);
             ServerLevel world = this._player.serverLevel();
-            if (this._despawnedCompanionData.containsKey(character.name())) {
+            LOGGER.info("ensureCompanionExists player={} dim={} templateId={} existingUuid={} despawnedData={}",
+                    this._player.getName().getString(), world.dimension().location(), templateId, companionUuid,
+                    this._despawnedCompanionData.containsKey(templateId));
+            if (this._despawnedCompanionData.containsKey(templateId)) {
                 LOGGER.info("ensureCompanionExists DESPAWNED");
                 try {
-                    CompoundTag savedState = (CompoundTag) this._despawnedCompanionData.remove(character.name());
-                    AutomatoneEntity restoredCompanion = new AutomatoneEntity(this._player.level(), character, this._player);
+                    CompoundTag savedState = (CompoundTag) this._despawnedCompanionData.remove(templateId);
+                    AutomatoneEntity restoredCompanion = new AutomatoneEntity(this._player.level(), templateId, this._player);
                     restoredCompanion.readAdditionalSaveData(savedState);
                     BlockPos spawnPos = this._player.blockPosition().offset(this._player.getRandom().nextInt(3) - 1, 1, this._player.getRandom().nextInt(3) - 1);
                     restoredCompanion.moveTo((double) spawnPos.getX() + (double) 0.5F, (double) spawnPos.getY(), (double) spawnPos.getZ() + (double) 0.5F, this._player.getYRot(), 0.0F);
                     world.addFreshEntity(restoredCompanion);
-                    this._companionMap.put(character.name(), restoredCompanion.getUUID());
-                    PrintStream var10000 = System.out;
-                    String var10001 = character.name();
-                    LOGGER.info("Restored companion from saved state: " + var10001 + " for player " + this._player.getName().getString());
+                    this._companionMap.put(templateId, restoredCompanion.getUUID());
+                    this.autoFollowAfterSpawn(restoredCompanion);
+                    LOGGER.info("Restored companion templateId={} uuid={} existsInWorld={} pos={}", templateId,
+                            restoredCompanion.getUUID(), (world.getEntity(restoredCompanion.getUUID()) != null),
+                            restoredCompanion.blockPosition());
                 }catch (Exception e){
-                    e.printStackTrace();
+                    LOGGER.error("Failed to restore companion templateId={} player={}", templateId,
+                            this._player.getName().getString(), e);
                 }
                 writeToNbt();
             } else {
@@ -104,16 +117,17 @@ public class CompanionManager {
                 if (existingCompanion instanceof AutomatoneEntity && existingCompanion.isAlive()) {
                     LOGGER.info("ensureCompanionExists TP");
                     existingCompanion.moveTo((double)spawnPos.getX() + (double)0.5F, (double)spawnPos.getY(), (double)spawnPos.getZ() + (double)0.5F);
-                    PrintStream var11 = System.out;
-                    String var13 = character.name();
-                    var11.println("Teleported existing companion: " + var13 + " for player " + this._player.getName().getString());
+                    LOGGER.info("Teleported existing companion templateId={} uuid={} pos={}", templateId,
+                            existingCompanion.getUUID(), existingCompanion.blockPosition());
                 } else {
                     LOGGER.info("ensureCompanionExists SPAWN");
                     try {
-                        spawnCompanion(character);
-                        System.out.println("Summoned new companion: " + character.name() + " for player " + this._player.getName().getString());
+                        spawnCompanion(templateId);
+                        LOGGER.info("Summoned new companion templateId={} for player {}", templateId,
+                                this._player.getName().getString());
                     }catch (Exception e){
-                        e.printStackTrace();
+                        LOGGER.error("Failed to spawn new companion templateId={} player={}", templateId,
+                                this._player.getName().getString(), e);
                     }
                     writeToNbt();
                 }
@@ -122,12 +136,42 @@ public class CompanionManager {
         }
     }
 
-    public void spawnCompanion(Character character){
+    public void spawnCompanion(String templateId){
         BlockPos spawnPos = this._player.blockPosition().offset(this._player.getRandom().nextInt(3) - 1, 1, this._player.getRandom().nextInt(3) - 1);
-        AutomatoneEntity newCompanion = new AutomatoneEntity(this._player.level(), character, this._player);
+        if (templateId == null || templateId.isEmpty()) {
+            templateId = NpcTemplateRegistry.getOrDefault(null).id();
+        }
+        AutomatoneEntity newCompanion = new AutomatoneEntity(this._player.level(), templateId, this._player);
         newCompanion.moveTo((double) spawnPos.getX() + (double) 0.5F, (double) spawnPos.getY(), (double) spawnPos.getZ() + (double) 0.5F, this._player.getYRot(), 0.0F);
-        this._player.level().addFreshEntity(newCompanion);
-        this._companionMap.put(character.name(), newCompanion.getUUID());
+
+        ServerLevel world = this._player.serverLevel();
+        world.addFreshEntity(newCompanion);
+        this._companionMap.put(templateId, newCompanion.getUUID());
+        this.autoFollowAfterSpawn(newCompanion);
+        LOGGER.info("spawnCompanion templateId={} uuid={} existsInWorld={} pos={} dim={}", templateId,
+                newCompanion.getUUID(), (world.getEntity(newCompanion.getUUID()) != null), newCompanion.blockPosition(),
+                world.dimension().location());
+    }
+
+    private void autoFollowAfterSpawn(AutomatoneEntity companion) {
+        if (companion == null || this._player == null) {
+            return;
+        }
+
+        try {
+            if (companion.controller == null) {
+                LOGGER.info("autoFollowAfterSpawn skipped: controller=null templateId={} uuid={}",
+                        companion.getTemplateId(), companion.getUUID());
+                return;
+            }
+
+            companion.controller.setOwner(this._player);
+            companion.controller.getCommandExecutor().executeWithPrefix("follow");
+            LOGGER.info("autoFollowAfterSpawn ok templateId={} uuid={}", companion.getTemplateId(), companion.getUUID());
+        } catch (Exception e) {
+            LOGGER.warn("autoFollowAfterSpawn failed templateId={} uuid={}: {}", companion == null ? "<null>" : companion.getTemplateId(),
+                    companion == null ? "<null>" : companion.getUUID(), e.toString());
+        }
     }
 
     public void dismissCompanion(String characterName) {
@@ -179,8 +223,27 @@ public class CompanionManager {
         }
     }
 
+    public Optional<AutomatoneEntity> getActiveCompanion(String templateId) {
+        if (templateId == null || templateId.isEmpty()) {
+            return Optional.empty();
+        }
+
+        UUID uuid = this._companionMap.get(templateId);
+        if (uuid == null || this._player.getServer() == null) {
+            return Optional.empty();
+        }
+
+        for (ServerLevel world : this._player.getServer().getAllLevels()) {
+            Entity entity = world.getEntity(uuid);
+            if (entity instanceof AutomatoneEntity companion && companion.isAlive()) {
+                return Optional.of(companion);
+            }
+        }
+        return Optional.empty();
+    }
+
     public void serverTick() {
-        if (this._needsToSummon && !this._assignedCharacters.isEmpty()) {
+        if (this._needsToSummon && !this._assignedTemplateIds.isEmpty()) {
             this.summonCompanions();
             this._needsToSummon = false;
         }

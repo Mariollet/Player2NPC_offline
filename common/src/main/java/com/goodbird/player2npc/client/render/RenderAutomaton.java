@@ -5,12 +5,11 @@
 
 package com.goodbird.player2npc.client.render;
 
-import com.goodbird.player2npc.client.util.ImageDownloadAlt;
-import com.goodbird.player2npc.client.util.ResourceDownloader;
 import com.goodbird.player2npc.companion.AutomatoneEntity;
+import com.goodbird.player2npc.template.NpcTemplate;
+import com.goodbird.player2npc.template.NpcTemplateRegistry;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import java.io.File;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidArmorModel;
 import net.minecraft.client.model.HumanoidModel;
@@ -27,8 +26,6 @@ import net.minecraft.client.renderer.entity.layers.ElytraLayer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.client.renderer.entity.layers.PlayerItemInHandLayer;
 import net.minecraft.client.renderer.entity.layers.SpinAttackEffectLayer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -141,28 +138,9 @@ public class RenderAutomaton extends LivingEntityRenderer<AutomatoneEntity, Play
     }
 
     public ResourceLocation getTextureLocation(AutomatoneEntity npc) {
-        if (npc.textureLocation == null) {
-            try {
-                boolean fixSkin = true;
-                File file = ResourceDownloader.getUrlFile(npc.getCharacter().skinURL(), fixSkin);
-                npc.textureLocation = ResourceDownloader.getUrlResourceLocation(npc.getCharacter().skinURL(), fixSkin);
-                this.loadSkin(file, npc.textureLocation, npc.getCharacter().skinURL(), fixSkin);
-            } catch (Exception ex) {
-                ex.printStackTrace();
-            }
-        }
-
-        return npc.textureLocation == null ? DefaultPlayerSkin.getDefaultTexture() : npc.textureLocation;
-    }
-
-    private void loadSkin(File file, ResourceLocation resource, String par1Str, boolean fix64) {
-        TextureManager texturemanager = Minecraft.getInstance().getTextureManager();
-        AbstractTexture object = texturemanager.getTexture(resource, (AbstractTexture)null);
-        if (object == null) {
-            ResourceDownloader.load(new ImageDownloadAlt(file, par1Str, resource, DefaultPlayerSkin.getDefaultTexture(), fix64, () -> {
-            }));
-        }
-
+        NpcTemplate template = NpcTemplateRegistry.getOrDefault(npc.getTemplateId());
+        ResourceLocation tex = template == null ? null : template.defaultTexture();
+        return tex == null ? DefaultPlayerSkin.getDefaultTexture() : tex;
     }
 
     protected void scale(AutomatoneEntity automatoneEntity, PoseStack matrixStack, float f) {

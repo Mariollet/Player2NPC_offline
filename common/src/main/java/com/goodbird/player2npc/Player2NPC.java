@@ -5,11 +5,15 @@
 
 package com.goodbird.player2npc;
 
+import com.goodbird.player2npc.commands.NpcCommands;
 import com.goodbird.player2npc.companion.AutomatoneEntity;
 import com.goodbird.player2npc.companion.CompanionManager;
+import com.goodbird.player2npc.network.AutomatoneControlRequestPacket;
 import com.goodbird.player2npc.network.AutomatoneDespawnRequestPacket;
 import com.goodbird.player2npc.network.AutomatoneSpawnRequestPacket;
+import com.goodbird.player2npc.network.AutomatoneStatsRequestPacket;
 import com.player2.playerengine.PlayerEngineController;
+import com.goodbird.player2npc.menu.Player2NPCMenus;
 import dev.architectury.event.events.common.PlayerEvent;
 import dev.architectury.event.events.common.TickEvent;
 import dev.architectury.networking.NetworkManager;
@@ -31,6 +35,9 @@ public class Player2NPC {
     public static final ResourceLocation SPAWN_PACKET_ID = ResourceLocation.fromNamespaceAndPath("player2npc", "spawn_automatone");
     public static final ResourceLocation SPAWN_REQUEST_PACKET_ID = ResourceLocation.fromNamespaceAndPath("player2npc", "request_spawn_automatone");
     public static final ResourceLocation DESPAWN_REQUEST_PACKET_ID = ResourceLocation.fromNamespaceAndPath("player2npc", "request_despawn_automatone");
+    public static final ResourceLocation CONTROL_REQUEST_PACKET_ID = ResourceLocation.fromNamespaceAndPath("player2npc", "request_control_automatone");
+    public static final ResourceLocation STATS_REQUEST_PACKET_ID = ResourceLocation.fromNamespaceAndPath("player2npc", "request_stats_automatone");
+    public static final ResourceLocation STATS_RESPONSE_PACKET_ID = ResourceLocation.fromNamespaceAndPath("player2npc", "stats_automatone");
 
     public Player2NPC() {
     }
@@ -50,12 +57,18 @@ public class Player2NPC {
     public static void onInitialize() {
         LOGGER.info("INIT");
         ENTITY_TYPES.register();
+        Player2NPCMenus.init();
         EntityAttributeRegistry.register(AUTOMATONE, Zombie::createAttributes);
+        LOGGER.info("Registering network receivers: spawnReq={}, despawnReq={}, ctrlReq={}, statsReq={}",
+            SPAWN_REQUEST_PACKET_ID, DESPAWN_REQUEST_PACKET_ID, CONTROL_REQUEST_PACKET_ID, STATS_REQUEST_PACKET_ID);
         NetworkManager.registerReceiver(NetworkManager.Side.C2S, SPAWN_REQUEST_PACKET_ID, AutomatoneSpawnRequestPacket::handle);
         NetworkManager.registerReceiver(NetworkManager.Side.C2S, DESPAWN_REQUEST_PACKET_ID, AutomatoneDespawnRequestPacket::handle);
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S, CONTROL_REQUEST_PACKET_ID, AutomatoneControlRequestPacket::handle);
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S, STATS_REQUEST_PACKET_ID, AutomatoneStatsRequestPacket::handle);
+        NpcCommands.register();
         PlayerEvent.PLAYER_JOIN.register((player) -> CompanionManager.get(player).summonAllCompanionsAsync());
         PlayerEvent.PLAYER_QUIT.register((player) -> {
-            CompanionManager.get(player).dismissAllCompanions();
+            // Keep companions in-world on logout for persistence; just drop the cache.
             CompanionManager.remove(player);
         });
         TickEvent.SERVER_POST.register(PlayerEngineController::staticServerTick);

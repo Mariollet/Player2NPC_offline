@@ -5,8 +5,8 @@
 
 package com.goodbird.player2npc.client.gui;
 
-import com.player2.playerengine.player2api.Character;
 import com.goodbird.player2npc.client.util.SkinManager;
+import com.goodbird.player2npc.template.NpcTemplate;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -16,13 +16,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 public class CharacterCardWidget extends AbstractWidget {
-    private final Character character;
-    private final Consumer<Character> onClick;
+    private final NpcTemplate template;
+    private final Consumer<NpcTemplate> onClick;
     private final int BACKGROUND_COLOR = -15198171;
 
-    public CharacterCardWidget(int x, int y, int width, int height, Character character, Consumer<Character> onClick) {
-        super(x, y, width, height, Component.nullToEmpty(character.name()));
-        this.character = character;
+    public CharacterCardWidget(int x, int y, int width, int height, NpcTemplate template, Consumer<NpcTemplate> onClick) {
+        super(x, y, width, height, Component.nullToEmpty(template.name()));
+        this.template = template;
         this.onClick = onClick;
     }
 
@@ -32,16 +32,16 @@ public class CharacterCardWidget extends AbstractWidget {
         int headSize = this.width - 24;
         int headX = this.getX() + 12;
         int headY = this.getY() + 42;
-        ResourceLocation skinId = SkinManager.getSkinIdentifier(this.character.skinURL());
+        ResourceLocation skinId = SkinManager.getSkinIdentifier(this.template);
         SkinManager.renderSkinHead(graphics, headX, headY, headSize, skinId);
-        Component nameText = Component.nullToEmpty(this.character.shortName());
+        Component nameText = Component.nullToEmpty(this.template.shortName());
         int textY = this.getY() + 12;
         graphics.drawCenteredString(Minecraft.getInstance().font, nameText, this.getX() + this.width / 2, textY, 16777215);
     }
 
     public void onClick(double mouseX, double mouseY) {
         if (this.active && this.visible) {
-            this.onClick.accept(this.character);
+            this.onClick.accept(this.template);
         }
 
     }

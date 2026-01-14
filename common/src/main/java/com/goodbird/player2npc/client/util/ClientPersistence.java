@@ -13,9 +13,9 @@ public class ClientPersistence {
     private static final Path FILE = Platform.getConfigFolder()
             .resolve("player2NPC-client.dat");
 
-    public static void saveTTSStatus(boolean flag) {
+    public static void saveHintShown(boolean flag) {
         CompoundTag tag = new CompoundTag();
-        tag.putBoolean("ttsHint", flag);
+        tag.putBoolean("uiHintShown", flag);
         try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(FILE))) {
             NbtIo.write(tag, out);
         } catch (Exception e) {
@@ -23,12 +23,12 @@ public class ClientPersistence {
         }
     }
 
-    public static boolean getTTStatus() {
+    public static boolean isHintShown() {
         if (!Files.exists(FILE))
             return false; // default to false if DNE
         try (DataInputStream in = new DataInputStream(Files.newInputStream(FILE))) {
             CompoundTag tag = NbtIo.read(in);
-            return tag.getBoolean("ttsHint");
+            return tag.getBoolean("uiHintShown");
         } catch (Exception e) {
             e.printStackTrace();
             return false;

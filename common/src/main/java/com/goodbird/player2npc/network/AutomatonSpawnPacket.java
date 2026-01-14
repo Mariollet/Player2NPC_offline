@@ -5,11 +5,9 @@
 
 package com.goodbird.player2npc.network;
 
-import com.player2.playerengine.player2api.Character;
 import com.goodbird.player2npc.Player2NPC;
 import com.goodbird.player2npc.companion.AutomatoneEntity;
 import com.player2.playerengine.automaton.api.entity.LivingEntityInventory;
-import com.player2.playerengine.player2api.utils.CharacterUtils;
 import dev.architectury.networking.NetworkManager;
 import dev.architectury.networking.SpawnEntityPacket;
 import io.netty.buffer.Unpooled;
@@ -25,15 +23,18 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class AutomatonSpawnPacket {
+    private static final Logger LOGGER = LogManager.getLogger();
     private final int id;
     private final UUID uuid;
     private final Vec3 pos;
     private final Vec3 velocity;
     private final float pitch;
     private final float yaw;
-    private final Character character;
+    private final String templateId;
     private final LivingEntityInventory inventory;
 
     private AutomatonSpawnPacket(AutomatoneEntity entity) {
@@ -43,7 +44,7 @@ public class AutomatonSpawnPacket {
         this.velocity = entity.getDeltaMovement();
         this.pitch = entity.getXRot();
         this.yaw = entity.getYRot();
-        this.character = entity.getCharacter();
+        this.templateId = entity.getTemplateId();
         this.inventory = entity.inventory;
     }
 
@@ -54,7 +55,7 @@ public class AutomatonSpawnPacket {
         this.velocity = new Vec3((double)buf.readShort(), (double)buf.readShort(), (double)buf.readShort());
         this.pitch = (float)(buf.readByte() * 360) / 256.0F;
         this.yaw = (float)(buf.readByte() * 360) / 256.0F;
-        this.character = CharacterUtils.readFromBuf(buf);
+        this.templateId = buf.readUtf();
         this.inventory = new LivingEntityInventory((LivingEntity)null);
         this.inventory.readNbt(buf.registryAccess(), buf.readNbt().getList("inv", 10));
     }
@@ -76,7 +77,7 @@ public class AutomatonSpawnPacket {
         buf.writeShort((int)(Math.min(3.9, this.velocity.z) * (double)8000.0F));
         buf.writeByte((byte)((int)(this.pitch * 256.0F / 360.0F)));
         buf.writeByte((byte)((int)(this.yaw * 256.0F / 360.0F)));
-        CharacterUtils.writeToBuf(buf, this.character);
+        buf.writeUtf(this.templateId == null ? "" : this.templateId);
         CompoundTag compound = new CompoundTag();
         compound.put("inv", this.inventory.writeNbt(access, new ListTag()));
         buf.writeNbt(compound);
@@ -84,6 +85,9 @@ public class AutomatonSpawnPacket {
 
     public static void handle(RegistryFriendlyByteBuf var3, NetworkManager.PacketContext var4) {
         AutomatonSpawnPacket packet = new AutomatonSpawnPacket(var3);
+        String playerName = var4.getPlayer() == null ? "<null>" : var4.getPlayer().getName().getString();
+        LOGGER.info("[NET][S2C] AutomatonSpawn received id={} uuid={} templateId={} player={} pos={} thread={}",
+                packet.id, packet.uuid, packet.templateId, playerName, packet.pos, Thread.currentThread().getName());
         var4.queue(() -> {
             ClientLevel world = (ClientLevel) var4.getPlayer().level();
             AutomatoneEntity entity = new AutomatoneEntity(Player2NPC.AUTOMATONE.get(), world);
@@ -94,10 +98,12 @@ public class AutomatonSpawnPacket {
             entity.setDeltaMovement(packet.velocity);
             entity.setXRot(packet.pitch);
             entity.setYRot(packet.yaw);
-            entity.setCharacter(packet.character);
+            entity.setTemplateId(packet.templateId);
             packet.inventory.player = entity;
             entity.inventory = packet.inventory;
             world.addEntity(entity);
+            LOGGER.info("[NET][S2C] AutomatonSpawn added entity id={} uuid={} templateId={} existsNow={}",
+                    entity.getId(), entity.getUUID(), entity.getTemplateId(), (world.getEntity(entity.getId()) != null));
         });
     }
 }
