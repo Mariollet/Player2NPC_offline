@@ -109,14 +109,14 @@ public class AutomatoneControlRequestPacket {
                         } catch (Exception ignored) {
                         }
                         if (idleCommand != null && !idleCommand.trim().isEmpty()) {
-                            companion.controller.getCommandExecutor().executeWithPrefix(idleCommand.trim());
+                            companion.executeCommand(idleCommand.trim());
                         } else {
                             companion.controller.cancelUserTask();
                             companion.controller.stop();
                         }
                     }
                     case FOLLOW -> {
-                        companion.controller.getCommandExecutor().executeWithPrefix("follow");
+                        companion.executeCommand("follow");
                     }
                     case WAIT -> {
                         companion.controller.cancelUserTask();

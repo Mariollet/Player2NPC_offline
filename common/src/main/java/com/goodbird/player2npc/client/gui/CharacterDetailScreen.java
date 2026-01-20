@@ -122,7 +122,8 @@ public class CharacterDetailScreen extends Screen {
 
             boolean ranIntegrated = this.tryRunOnIntegratedServer((serverPlayer) -> {
                 LOGGER.info("[UI] Despawn using integrated server direct call templateId={}", this.template.id());
-                CompanionManager.get(serverPlayer).dismissCompanion(this.template.id());
+                // Despawn functionality removed - companions are now fully persistent entities
+                // CompanionManager.get(serverPlayer).dismissCompanion(this.template.id());
             });
             LOGGER.info("[UI] Despawn integratedFallback={}", ranIntegrated);
 

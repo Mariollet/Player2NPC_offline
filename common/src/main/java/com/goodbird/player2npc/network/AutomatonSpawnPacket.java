@@ -14,6 +14,7 @@ import io.netty.buffer.Unpooled;
 import java.util.UUID;
 
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -22,6 +23,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -78,8 +80,24 @@ public class AutomatonSpawnPacket {
         buf.writeByte((byte)((int)(this.pitch * 256.0F / 360.0F)));
         buf.writeByte((byte)((int)(this.yaw * 256.0F / 360.0F)));
         buf.writeUtf(this.templateId == null ? "" : this.templateId);
+        
+        // Use ItemStack.save() instead of inventory.writeNbt() to ensure complete NBT with "id" key
+        // This matches the approach used in CompanionManager.updateCompanionStatesFromWorld()
         CompoundTag compound = new CompoundTag();
-        compound.put("inv", this.inventory.writeNbt(access, new ListTag()));
+        HolderLookup.Provider provider = access;
+        ListTag inv = new ListTag();
+        int size = this.inventory.getContainerSize();
+        for (int slot = 0; slot < size; slot++) {
+            ItemStack stack = this.inventory.getItem(slot);
+            if (stack != null && !stack.isEmpty()) {
+                CompoundTag entry = (CompoundTag) stack.save(provider);
+                entry.putByte("Slot", (byte) slot);
+                if (entry.contains("id")) {
+                    inv.add(entry);
+                }
+            }
+        }
+        compound.put("inv", inv);
         buf.writeNbt(compound);
     }
 

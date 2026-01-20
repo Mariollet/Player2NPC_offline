@@ -35,7 +35,9 @@ public class AutomatoneDespawnRequestPacket {
     }
 
     public static void handle(FriendlyByteBuf var4, NetworkManager.PacketContext var5) {
+        // Despawn functionality removed - companions are now fully persistent entities in the world
+        // They cannot be despawned, only killed or removed from the world like any other entity
         AutomatoneDespawnRequestPacket packet = new AutomatoneDespawnRequestPacket(var4);
-        var5.queue(() -> (CompanionManager.get((ServerPlayer) var5.getPlayer())).dismissCompanion(packet.templateId));
+        // Do nothing - despawn is no longer supported
     }
 }

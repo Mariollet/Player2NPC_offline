@@ -21,6 +21,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -29,6 +31,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 public final class NpcCommands {
+    private static final Logger LOGGER = LogManager.getLogger();
+    
     private NpcCommands() {
     }
 
@@ -139,49 +143,51 @@ public final class NpcCommands {
                                     ctx.getSource().sendSuccess(() -> Component.literal("Summoned: " + id), false);
                                     return 1;
                                 })))
-                .then(Commands.literal("despawn")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .suggests(TEMPLATE_ID_SUGGESTIONS)
-                                .executes(ctx -> {
-                                    ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                    String id = StringArgumentType.getString(ctx, "id");
-                                    CompanionManager.get(player).dismissCompanion(id);
-                                    ctx.getSource().sendSuccess(() -> Component.literal("Despawned: " + id), false);
-                                    return 1;
-                                })))
+                // Despawn command removed - companions are now fully persistent entities in the world
                 .then(Commands.literal("follow")
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .suggests(TEMPLATE_ID_SUGGESTIONS)
-                                .executes(ctx -> {
-                                    ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                    String id = StringArgumentType.getString(ctx, "id");
+                .executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    String id = StringArgumentType.getString(ctx, "id");
 
-                                    AutomatoneEntity companion = CompanionManager.get(player)
-                                            .getActiveCompanion(id)
-                                            .orElse(null);
-                                    if (companion == null) {
-                                        ctx.getSource().sendFailure(
-                                                Component.literal("No active companion '" + id + "'. Use /npc summon " + id));
-                                        return 0;
-                                    }
+                    LOGGER.info("[NpcCommands] /npc follow {} requested by player {}", id, player.getName().getString());
+                    AutomatoneEntity companion = CompanionManager.get(player)
+                            .getActiveCompanion(id)
+                            .orElse(null);
+                    if (companion == null) {
+                        LOGGER.warn("[NpcCommands] /npc follow {} failed: companion not found", id);
+                        ctx.getSource().sendFailure(
+                                Component.literal("No active companion '" + id + "'. Use /npc summon " + id));
+                        return 0;
+                    }
 
-                                    if (companion.controller == null) {
-                                        ctx.getSource().sendFailure(Component.literal(
-                                                "Companion has no controller. Can't follow."));
-                                        return 0;
-                                    }
+                    if (companion.controller == null) {
+                        // On-demand controller creation (avoid creating during world load)
+                        if (!companion.ensureController(player)) {
+                            LOGGER.warn("[NpcCommands] /npc follow {} failed: could not create controller on-demand (entity id={}, templateId={})",
+                                    id, companion.getId(), companion.templateId);
+                            ctx.getSource().sendFailure(Component.literal(
+                                    "Companion controller not ready yet. Try again in a second."));
+                            return 0;
+                        }
+                    }
 
-                                    try {
-                                        companion.controller.setOwner(player);
-                                        companion.controller.getCommandExecutor().executeWithPrefix("follow");
-                                        ctx.getSource().sendSuccess(() -> Component.literal("Following: " + id), false);
-                                        return 1;
-                                    } catch (Exception e) {
-                                        ctx.getSource().sendFailure(Component.literal(
-                                                "Follow failed: " + e.getClass().getSimpleName() + ": " + e.getMessage()));
-                                        return 0;
-                                    }
-                                })))
+                    try {
+                        LOGGER.info("[NpcCommands] /npc follow {}: Setting owner and executing command (controller owner before: {})", 
+                                id, companion.controller.getOwner() != null ? companion.controller.getOwner().getName().getString() : "null");
+                        companion.controller.setOwner(player);
+                        companion.executeCommand("follow");
+                        LOGGER.info("[NpcCommands] /npc follow {}: Command executed successfully", id);
+                        ctx.getSource().sendSuccess(() -> Component.literal("Following: " + id), false);
+                        return 1;
+                    } catch (Exception e) {
+                        LOGGER.error("[NpcCommands] /npc follow {} failed with exception", id, e);
+                        ctx.getSource().sendFailure(Component.literal(
+                                "Follow failed: " + e.getClass().getSimpleName() + ": " + e.getMessage()));
+                        return 0;
+                    }
+                })))
                 .then(Commands.literal("wait")
                         .then(Commands.argument("id", StringArgumentType.word())
                         .suggests(TEMPLATE_ID_SUGGESTIONS)
@@ -199,15 +205,19 @@ public final class NpcCommands {
                                     }
 
                                     if (companion.controller == null) {
-                                        ctx.getSource().sendFailure(Component.literal(
-                                                "Companion has no controller. Can't wait."));
-                                        return 0;
+                                        if (!companion.ensureController(player)) {
+                                            ctx.getSource().sendFailure(Component.literal(
+                                                    "Companion controller not ready yet. Try again in a second."));
+                                            return 0;
+                                        }
                                     }
 
                                     try {
                                         companion.controller.setOwner(player);
                                         companion.controller.cancelUserTask();
                                         companion.controller.stop();
+                                        // Persist mode so reset-on-load auto-respawn restores "wait"
+                                        companion.setPersistentMode("wait");
                                         ctx.getSource().sendSuccess(() -> Component.literal("Waiting: " + id), false);
                                         return 1;
                                     } catch (Exception e) {
@@ -325,7 +335,7 @@ public final class NpcCommands {
                                             }))))))
                 .executes(ctx -> {
                     ctx.getSource().sendSuccess(
-                            () -> Component.literal("/npc list | /npc summon <id> | /npc despawn <id> | /npc follow <id> | /npc wait <id> | /npc pe ..."),
+                            () -> Component.literal("/npc list | /npc summon <id> | /npc follow <id> | /npc wait <id> | /npc pe ..."),
                             false);
                     return 1;
                 });

@@ -1,11 +1,13 @@
 package com.goodbird.player2npc.menu;
 
 import com.goodbird.player2npc.companion.AutomatoneEntity;
+import com.goodbird.player2npc.companion.CompanionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ArmorItem;
@@ -30,7 +32,10 @@ public final class AutomatoneInventoryMenu extends AbstractContainerMenu {
         }
 
         this.npc = npc;
-        this.npcInv = npc.getLivingInventory();
+        // IMPORTANT: wrap the underlying LivingEntityInventory so we copy ItemStacks on setItem().
+        // Otherwise, menu transfer code can pass a mutable stack reference that later gets emptied,
+        // causing the NPC inventory to "lose" items immediately (even though setItem was called).
+        this.npcInv = new CopyOnSetContainer(npc.getLivingInventory());
 
         // Expect player-like layout: 0..35 inventory, 36..39 armor, 40 offhand.
         checkContainerSize(this.npcInv, NPC_SLOT_COUNT);
@@ -161,5 +166,80 @@ public final class AutomatoneInventoryMenu extends AbstractContainerMenu {
     public void removed(Player player) {
         super.removed(player);
         this.npcInv.stopOpen(player);
+        // If the player moved items, snapshot inventory now (cheap, event-driven) so reset-on-load reload keeps items.
+        if (player instanceof ServerPlayer sp) {
+            try {
+                CompanionManager.get(sp).saveCompanionStatesToNbtNow();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static final class CopyOnSetContainer implements Container {
+        private final Container delegate;
+
+        private CopyOnSetContainer(Container delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public int getContainerSize() {
+            return delegate.getContainerSize();
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return delegate.isEmpty();
+        }
+
+        @Override
+        public ItemStack getItem(int slot) {
+            return delegate.getItem(slot);
+        }
+
+        @Override
+        public ItemStack removeItem(int slot, int amount) {
+            return delegate.removeItem(slot, amount);
+        }
+
+        @Override
+        public ItemStack removeItemNoUpdate(int slot) {
+            return delegate.removeItemNoUpdate(slot);
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            if (stack == null) {
+                delegate.setItem(slot, ItemStack.EMPTY);
+                return;
+            }
+            // Critical: copy to avoid sharing mutable stack references with menu transfer code.
+            delegate.setItem(slot, stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
+        }
+
+        @Override
+        public void setChanged() {
+            delegate.setChanged();
+        }
+
+        @Override
+        public boolean stillValid(Player player) {
+            return delegate.stillValid(player);
+        }
+
+        @Override
+        public void clearContent() {
+            delegate.clearContent();
+        }
+
+        @Override
+        public void startOpen(Player player) {
+            delegate.startOpen(player);
+        }
+
+        @Override
+        public void stopOpen(Player player) {
+            delegate.stopOpen(player);
+        }
     }
 }
